@@ -6,8 +6,9 @@ import { asPickable } from './links.js';
 export const BERI_SOURCE = 'beri';
 
 /**
- * Link to invite beri to a server. No permissions needed: beri only reads the
- * server's emoji list. With a guildId, Discord preselects that server.
+ * Link to invite beri to a server. No permissions needed: reading a server's emojis
+ * needs none, and posting uses what @everyone can do. With a guildId, Discord
+ * preselects that server.
  */
 export function inviteUrl(client, guildId) {
   const params = new URLSearchParams({

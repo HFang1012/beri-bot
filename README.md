@@ -43,11 +43,14 @@ Each person keeps their own list of servers. Nobody else sees the servers you ad
 or one of your `/addserver` servers. Click an emoji to pin it; pinned ones turn **green**, and clicking a
 green one unpins it. Pinned emojis are what plain `/emoji` shows (up to 100).
 Pinned emojis are sent as real emojis when beri can use them (its own, or from a server it's in), otherwise as images.
+Images are sent with the emoji at 48×48 (the size of big emojis) in a 54×54 file with a transparent border, so Discord's rounded image corners don't cut off the emoji
+(animated emojis stay animated). This needs `sharp` (installed with `npm install`).
 
 ## /emoji sources
 
-Clicking an emoji posts it as a new message in the channel (not a reply), when beri is in the server and
-allowed to send messages there; otherwise Discord shows it as a reply to your command.
+Clicking an emoji makes beri post it as a new message in the channel (not a reply), when beri is in the
+server and allowed to send messages there; otherwise (servers beri isn't in, DMs) Discord shows it as a reply
+to your command.
 
 The picker shows up to 30 emojis per page (28 + ◀ ▶ when there are more), as a compact grid of picture buttons (5 per row).
 

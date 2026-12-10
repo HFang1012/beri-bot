@@ -7,6 +7,7 @@ import {
 } from 'discord.js';
 import { matching, myServers } from '../lib/servers.js';
 import { BERI_SOURCE, LEGACY_SOURCE, MINE_SOURCE, buildGrid, loadSource, sendPicker } from '../lib/picker.js';
+import { paddedEmoji } from '../lib/padded.js';
 
 // Every button's customId starts with this, so index.js knows to send them here.
 // Format: emoji:send:<source>:<emojiId> and emoji:page:<source>:<page>,
@@ -83,38 +84,59 @@ export async function execute(interaction) {
   await showPicker(interaction, 'reply', source, loaded, 0, MessageFlags.Ephemeral);
 }
 
-/** Can beri post a normal message in the channel this click came from? */
-function canPostDirectly(interaction) {
+/** Can beri post a normal message (with an image if needed) in this channel? */
+function canPostDirectly(interaction, withFile) {
   // beri's own DMs with the person.
   if (interaction.context === InteractionContextType.BotDM) return true;
   // A server beri is in: check its permissions in this channel.
   if (!interaction.inCachedGuild()) return false;
-  const send = interaction.channel?.isThread()
-    ? PermissionFlagsBits.SendMessagesInThreads
-    : PermissionFlagsBits.SendMessages;
-  return interaction.appPermissions?.has([PermissionFlagsBits.ViewChannel, send]) ?? false;
+  const needed = [
+    PermissionFlagsBits.ViewChannel,
+    interaction.channel?.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages,
+  ];
+  if (withFile) needed.push(PermissionFlagsBits.AttachFiles);
+  return interaction.appPermissions?.has(needed) ?? false;
 }
 
 /**
- * Sends the emoji as a brand-new channel message (not attached to the picker).
- * Where beri can't post (a server it isn't in, other DMs, or no permission) it
+ * What to send for an emoji: real emojis as text; image emojis (beri can't use
+ * them) as a padded image file, so Discord's rounded corners don't cut them off.
+ */
+async function emojiMessage(emoji) {
+  if (!emoji.link) return { content: emoji.toString(), allowedMentions: { parse: [] } };
+  try {
+    return { files: [await paddedEmoji(emoji)], allowedMentions: { parse: [] } };
+  } catch (err) {
+    console.warn(`Couldn't pad :${emoji.name}: (${err.message}); sending its link instead.`);
+    return { content: emoji.toString(), allowedMentions: { parse: [] } };
+  }
+}
+
+/**
+ * Sends the emoji as a brand-new channel message from beri (not attached to the
+ * picker). Where beri can't post (a server it isn't in, other DMs, or no permission) it
  * falls back to an interaction message, which Discord shows as a reply.
  */
-async function postEmoji(interaction, content) {
-  const message = { content, allowedMentions: { parse: [] } };
-  if (canPostDirectly(interaction)) {
+async function postEmoji(interaction, emoji) {
+  if (canPostDirectly(interaction, emoji.link)) {
     // Acknowledge the click without touching the picker, then post.
     await interaction.deferUpdate();
+    const message = await emojiMessage(emoji);
     try {
       await interaction.channel.send(message);
-      return;
     } catch (err) {
       console.warn(`Couldn't post in #${interaction.channel?.name ?? 'channel'} (${err.code ?? err.message}); sending as a reply.`);
       await interaction.followUp(message);
-      return;
     }
+    return;
   }
-  await interaction.reply(message);
+  if (!emoji.link) {
+    await interaction.reply(await emojiMessage(emoji));
+    return;
+  }
+  // Preparing the image can take a moment; Discord needs an answer within 3 seconds.
+  await interaction.deferReply();
+  await interaction.editReply(await emojiMessage(emoji));
 }
 
 // A button on the picker was clicked.
@@ -144,6 +166,6 @@ export async function handleComponent(interaction) {
       return;
     }
     // Post the emoji as its own message; the private picker stays open for more.
-    await postEmoji(interaction, emoji.toString());
+    await postEmoji(interaction, emoji);
   }
 }
