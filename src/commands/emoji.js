@@ -1,29 +1,17 @@
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
   TextDisplayBuilder,
 } from 'discord.js';
-import { emojisFor } from '../lib/beriEmojis.js';
-import { BERI_SOURCE, matching, myServers } from '../lib/servers.js';
-import { asPickable } from '../lib/links.js';
-import { savedEmojis } from '../lib/store.js';
-
-// The default source: this person's own emojis (saved links + personal beri emojis).
-const MINE_SOURCE = 'mine';
-// Buttons from pickers opened before sources existed: beri's shared + personal.
-const LEGACY_SOURCE = 'legacy';
-
-const PER_ROW = 5; // Discord's max buttons per row
+import { matching, myServers } from '../lib/servers.js';
+import { BERI_SOURCE, LEGACY_SOURCE, MINE_SOURCE, buildGrid, loadSource, sendPicker } from '../lib/picker.js';
 
 // Every button's customId starts with this, so index.js knows to send them here.
 // Format: emoji:send:<source>:<emojiId> and emoji:page:<source>:<page>,
 // where <source> is "mine", "beri" or a server ID.
-export const BUTTON_PREFIX = 'emoji:';
+export const COMPONENT_PREFIX = 'emoji:';
 
 export const data = new SlashCommandBuilder()
   .setName('emoji')
@@ -35,111 +23,34 @@ export const data = new SlashCommandBuilder()
       .setAutocomplete(true),
   );
 
-/**
- * The emojis this person may pick from a source, or an error message.
- * mine (default): their personal beri emojis + their /saveemoji links.
- * beri: the shared default emojis everyone has.
- * A server: only one they added with /addserver, that beri is still in and
- * they're still a member of.
- */
-async function loadSource(interaction, source, refresh = false) {
-  const userId = interaction.user.id;
-  if (source === MINE_SOURCE) {
-    const { mine } = await emojisFor(interaction.client, userId, { refresh });
-    const saved = (await savedEmojis(userId)).map(asPickable);
-    return { title: 'your emojis', emojis: [...mine, ...saved] };
-  }
-  if (source === BERI_SOURCE) {
-    const { shared } = await emojisFor(interaction.client, userId, { refresh });
-    return { title: "beri's default emojis", emojis: shared };
-  }
-  if (source === LEGACY_SOURCE) {
-    const { shared, mine } = await emojisFor(interaction.client, userId, { refresh });
-    return { title: "beri's emojis", emojis: [...shared, ...mine] };
-  }
-  const server = (await myServers(interaction.client, interaction.user.id)).find((s) => s.id === source);
-  if (!server) return { error: "That isn't one of your servers. Add it with /addserver." };
-  return {
-    title: `emojis from **${server.name}**`,
-    note: server.live ? null : "beri isn't in this server, so these send as images.",
-    emojis: server.emojis,
-  };
-}
-
-// Discord allows 40 components per message (each row counts, plus each button):
-// 1 title + 6 rows x (1 row + 5 buttons) = 37. So 30 emojis fit on one page, or
-// 28 plus ◀ ▶ in the last row when there are more pages.
-const ROWS = 6;
-const ONE_PAGE = ROWS * PER_ROW; // 30
-const PER_PAGE_PAGED = ONE_PAGE - 2; // 28
-
-// Set once Discord refuses emojis beri can't access on a button (see showPicker).
-let linkIconsRejected = false;
-
-function buildPicker(source, { title, note, emojis }, page, linkIcons = !linkIconsRejected) {
-  const perPage = emojis.length <= ONE_PAGE ? ONE_PAGE : PER_PAGE_PAGED;
-  const pages = Math.max(1, Math.ceil(emojis.length / perPage));
-  page = Math.min(Math.max(page, 0), pages - 1);
-  const shown = emojis.slice(page * perPage, (page + 1) * perPage);
-
-  // Picture-only buttons are small and equal-sized, so 5 per row form a tight grid.
-  const buttons = shown.map((e) => {
-    const button = new ButtonBuilder()
-      .setCustomId(`${BUTTON_PREFIX}send:${source}:${e.id}`)
-      .setStyle(ButtonStyle.Secondary);
-    // If Discord ever refuses a picture (an emoji beri can't access), show its name instead.
-    return !e.link || linkIcons
-      ? button.setEmoji({ id: e.id, name: e.name, animated: e.animated ?? false })
-      : button.setLabel(e.name.length > 20 ? `${e.name.slice(0, 19)}…` : e.name);
-  });
-
-  if (pages > 1) {
-    buttons.push(
-      new ButtonBuilder()
-        .setCustomId(`${BUTTON_PREFIX}page:${source}:${page - 1}`)
-        .setLabel('◀')
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(page === 0),
-      new ButtonBuilder()
-        .setCustomId(`${BUTTON_PREFIX}page:${source}:${page + 1}`)
-        .setLabel('▶')
-        .setStyle(ButtonStyle.Primary)
-        .setDisabled(page === pages - 1),
-    );
-  }
-
-  const rows = [];
-  for (let i = 0; i < buttons.length; i += PER_ROW) {
-    rows.push(new ActionRowBuilder().addComponents(buttons.slice(i, i + PER_ROW)));
-  }
-
+function buildPicker(source, { title, note, emojis }, page, linkIcons) {
+  const grid = buildGrid(
+    emojis,
+    page,
+    {
+      idFor: (e) => `${COMPONENT_PREFIX}send:${source}:${e.id}`,
+      pageId: (p) => `${COMPONENT_PREFIX}page:${source}:${p}`,
+    },
+    linkIcons,
+  );
   const header = [
-    `Pick one of ${title} to send${pages > 1 ? ` (page ${page + 1} of ${pages}, ${emojis.length} emojis)` : ''}:`,
+    `Pick one of ${title} to send${grid.pages > 1 ? ` (page ${grid.page + 1} of ${grid.pages}, ${emojis.length} emojis)` : ''}:`,
     note && `-# ${note}`,
   ]
     .filter(Boolean)
     .join('\n');
-
   // Components V2 messages allow 40 components (vs 25 buttons), so more emojis fit.
-  return {
-    components: [new TextDisplayBuilder().setContent(header), ...rows],
-    flags: MessageFlags.IsComponentsV2,
-  };
+  return { components: [new TextDisplayBuilder().setContent(header), ...grid.rows], flags: MessageFlags.IsComponentsV2 };
 }
 
-/** Sends or updates the picker; retries without link pictures if Discord refuses them. */
-async function showPicker(interaction, method, source, loaded, page, extraFlags = 0) {
-  const send = (picker) => interaction[method]({ ...picker, flags: picker.flags | extraFlags });
-  try {
-    await send(buildPicker(source, loaded, page));
-  } catch (err) {
-    const emojiRejected = err.code === 50035 && /emoji/i.test(JSON.stringify(err.rawError ?? err.message));
-    if (!emojiRejected || !loaded.emojis.some((e) => e.link)) throw err;
-    console.warn('Discord refused saved-emoji pictures on buttons; showing names only.');
-    linkIconsRejected = true;
-    await send(buildPicker(source, loaded, page, false));
-  }
-}
+const showPicker = (interaction, method, source, loaded, page, extraFlags = 0) =>
+  sendPicker(
+    interaction,
+    method,
+    (linkIcons) => buildPicker(source, loaded, page, linkIcons),
+    loaded.emojis.some((e) => e.link),
+    extraFlags,
+  );
 
 // Suggest beri first (the default), then only this person's own added servers.
 export async function autocomplete(interaction) {
@@ -162,7 +73,7 @@ export async function execute(interaction) {
   if (error || emojis.length === 0) {
     const empty = {
       [MINE_SOURCE]:
-        "You don't have any emojis yet. Save some with `/saveemoji`, or use `/emoji server:beri` for beri's default emojis.",
+        "You don't have any emojis yet. Pin some with `/pin`, or use `/emoji server:beri` for beri's default emojis.",
       [BERI_SOURCE]: "beri doesn't have any default emojis yet.",
     };
     const content = error ?? empty[source] ?? 'That server has no emojis.';
@@ -207,7 +118,7 @@ async function postEmoji(interaction, content) {
 }
 
 // A button on the picker was clicked.
-export async function handleButton(interaction) {
+export async function handleComponent(interaction) {
   const parts = interaction.customId.split(':');
   // Pickers opened before servers existed have no source part: those are beri's.
   const [, action, source, arg] = parts.length === 3 ? [parts[0], parts[1], LEGACY_SOURCE, parts[2]] : parts;

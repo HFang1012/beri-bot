@@ -29,12 +29,20 @@ Each person keeps their own list of servers. Nobody else sees the servers you ad
   name, ID, or invite link.
   - beri is in the server: it reads the list (you must be a member) and keeps it live.
   - Public (Discovery) server: read from Discord's server preview, no invite needed.
-  - Otherwise beri asks to be invited **once**. After saving, it can be removed, and the emojis
-    keep working from the saved copy (sent as images).
+  - Otherwise Discord won't show beri the list. Use `/addserver emojis:<pick emojis> [name:]` to copy
+    the ones you pick (Shift-click in the emoji menu to pick many; repeat to add more), or invite beri
+    **once** to copy them all. Either way the copies keep working without beri (sent as images).
 - `/emoji server:<one of yours>` picks from that server. While beri is in it, the list is live
   (emoji changes appear right away) and emojis are sent as real emojis. If beri isn't in it,
   the saved copy is used and emojis are sent as images.
 - `/removeserver server:<one of yours>` takes it off your list.
+
+## /pin: choosing your main emojis
+
+`/pin` opens a private picker. Use the dropdown to choose **beri's default emojis**, **your pinned emojis**,
+or one of your `/addserver` servers. Click an emoji to pin it; pinned ones turn **green**, and clicking a
+green one unpins it. Pinned emojis are what plain `/emoji` shows (up to 100).
+Pinned emojis are sent as real emojis when beri can use them (its own, or from a server it's in), otherwise as images.
 
 ## /emoji sources
 
@@ -44,7 +52,7 @@ allowed to send messages there; otherwise Discord shows it as a reply to your co
 The picker shows up to 30 emojis per page (28 + ◀ ▶ when there are more), as a compact grid of picture buttons (5 per row).
 
 
-- `/emoji` (no `server`): **your emojis**, meaning your saved emojis plus any personal beri emojis. Only you see them.
+- `/emoji` (no `server`): **your emojis**: everything you pinned with `/pin` (or saved with `/saveemoji`), plus any personal beri emojis. Only you see them.
 - `/emoji server:beri`: beri's default emojis (the stickers), the same for everyone.
 - `/emoji server:<one of your servers>`: that server's emojis (see `/addserver`).
 

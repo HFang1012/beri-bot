@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { commands as commandList } from './commands/index.js';
-import * as emojiCommand from './commands/emoji.js';
 
 const commands = new Map(commandList.map((c) => [c.data.name, c]));
 
@@ -25,8 +24,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await commands.get(interaction.commandName)?.execute(interaction);
     } else if (interaction.isAutocomplete()) {
       await commands.get(interaction.commandName)?.autocomplete?.(interaction);
-    } else if (interaction.isButton() && interaction.customId.startsWith(emojiCommand.BUTTON_PREFIX)) {
-      await emojiCommand.handleButton(interaction);
+    } else if (interaction.isButton() || interaction.isStringSelectMenu()) {
+      // Buttons and dropdowns go to the command whose prefix their customId starts with.
+      const owner = commandList.find((c) => c.COMPONENT_PREFIX && interaction.customId.startsWith(c.COMPONENT_PREFIX));
+      await owner?.handleComponent(interaction);
     }
   } catch (err) {
     console.error('Error handling interaction:', err);

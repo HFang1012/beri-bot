@@ -4,10 +4,12 @@
 // How beri gets the emoji list:
 //   - beri is in the server -> reads it directly (and keeps it live afterwards)
 //   - the server is public (Discovery) -> Discord's server preview lists its emojis
-//   - otherwise beri has to be invited once; after saving, it can be removed and
-//     the emojis keep working as images.
+//   - otherwise Discord won't show beri the list, so the person picks/pastes the
+//     emojis into `emojis:` and beri copies their images (any number of batches),
+//     or invites beri once to copy them all.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder } from 'discord.js';
-import { saveUserServer, userServers } from '../lib/store.js';
+import { addToUserServer, saveUserServer, userServers } from '../lib/store.js';
+import { parseEmojis } from '../lib/links.js';
 import { getMember, inviteUrl, matching, serverEmojis, sharedServers } from '../lib/servers.js';
 
 export const data = new SlashCommandBuilder()
@@ -18,6 +20,15 @@ export const data = new SlashCommandBuilder()
       .setName('server')
       .setDescription('Server, its ID, or an invite link (default: the server you are in)')
       .setAutocomplete(true),
+  )
+  .addStringOption((o) =>
+    o
+      .setName('emojis')
+      .setDescription("For servers beri isn't in: pick or paste the emojis to copy (as many as you like)")
+      .setMaxLength(6000),
+  )
+  .addStringOption((o) =>
+    o.setName('name').setDescription('What to call this server in /emoji').setMinLength(2).setMaxLength(60),
   );
 
 const INVITE = /(?:discord\.gg|discord(?:app)?\.com\/invite)\/([\w-]+)/i;
@@ -99,16 +110,34 @@ export async function execute(interaction) {
   }
 
   if (!found) {
-    // A private server beri isn't in: nothing to read the emoji list from.
-    const where = target.name ? `**${target.name}**` : 'this server';
+    // Discord doesn't let a bot list the emojis of a private server it isn't in,
+    // but every emoji's image is public, so copy the ones the person picks.
+    const picked = parseEmojis(interaction.options.getString('emojis') ?? '');
+    if (picked.length > 0) {
+      const saved = (await userServers(interaction.user.id)).find((s) => s.id === target.id);
+      const name = interaction.options.getString('name') ?? saved?.name ?? target.name ?? `Server …${target.id.slice(-4)}`;
+      const { result, added, total } = await addToUserServer(interaction.user.id, { id: target.id, name, emojis: picked });
+      const skipped = picked.length - added.length;
+      await reply(
+        `${result === 'added' ? 'Saved' : 'Updated'} **${name}**: copied ${added.length} emoji${added.length === 1 ? '' : 's'}` +
+          `${skipped ? ` (${skipped} already saved)` : ''}, ${total} in total. Send them with \`/emoji server:${name}\`.\n` +
+          '-# Run `/addserver emojis:` again to copy more. Only you see this server.',
+      );
+      return;
+    }
+
     const button = new ButtonBuilder()
-      .setLabel('Invite beri')
+      .setLabel('Invite beri (copies all)')
       .setStyle(ButtonStyle.Link)
       .setURL(inviteUrl(interaction.client, target.id));
     await reply(
-      `beri isn't in ${where}, so it can't see its emoji list. ` +
-        'Invite beri with the button below (needs **Manage Server**, or ask someone who has it), then run `/addserver` again.\n' +
-        "-# beri only has to be there once: after the emojis are saved you can remove it, and they'll keep working (sent as images).",
+      [
+        `${target.name ? `**${target.name}**` : 'This server'} is private, so Discord doesn't let beri see its emoji list ` +
+          "(public servers from Server Discovery work without beri; private ones don't). Two ways:",
+        '**1. Pick them:** run `/addserver emojis:` and choose emojis from this server in the emoji menu ' +
+          '(hold **Shift** while clicking to pick many at once). Add `name:` to name the server. beri copies their images; repeat to add more.',
+        '**2. Copy all at once:** invite beri with the button (needs **Manage Server**). You can remove it afterwards and the emojis keep working.',
+      ].join('\n'),
       [new ActionRowBuilder().addComponents(button)],
     );
     return;

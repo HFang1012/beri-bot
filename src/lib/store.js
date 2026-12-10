@@ -96,6 +96,25 @@ export async function saveUserServer(userId, server) {
   return i >= 0 ? 'updated' : 'added';
 }
 
+/**
+ * Adds emojis to a server's saved copy without dropping what's already there
+ * (for servers beri isn't in, where emojis are added a batch at a time).
+ * Returns { result: "added" | "updated", added: <new emojis>, total }.
+ */
+export async function addToUserServer(userId, server) {
+  const d = await load();
+  const list = (d.servers[userId] ??= []);
+  let entry = list.find((s) => s.id === server.id);
+  const result = entry ? 'updated' : 'added';
+  if (!entry) list.push((entry = { id: server.id, name: server.name, emojis: [] }));
+  if (server.name) entry.name = server.name;
+  const have = new Set(entry.emojis.map((e) => e.id));
+  const added = server.emojis.filter((e) => !have.has(e.id));
+  entry.emojis.push(...added.map((e) => ({ id: e.id, name: e.name, animated: e.animated ?? false })));
+  await save();
+  return { result, added, total: entry.emojis.length, name: entry.name };
+}
+
 /** Removes a server from this person's list. Returns the removed entry, or null. */
 export async function removeUserServer(userId, serverId) {
   const d = await load();
