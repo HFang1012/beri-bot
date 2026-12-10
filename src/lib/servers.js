@@ -1,5 +1,6 @@
 // Helpers for using servers as emoji sources in /emoji.
-import { userServers } from './store.js';
+import { saveUserServer, userServers } from './store.js';
+import { asPickable } from './links.js';
 
 // beri's own emojis (shared + personal) use this source value; servers use their ID.
 export const BERI_SOURCE = 'beri';
@@ -45,17 +46,26 @@ export async function sharedServers(client, userId) {
 }
 
 /**
- * This person's own servers (from /addserver), each with its live guild if
- * beri is still in it and they're still a member, else a reason it's unusable.
+ * This person's own servers (from /addserver). Each is either:
+ *   live:  beri is in it and they're a member -> the server's current emojis
+ *          (and the saved copy is refreshed, so it stays current if beri leaves later)
+ *   saved: otherwise -> the copy saved when it was added, sent as image links
  */
 export async function myServers(client, userId) {
   const saved = await userServers(userId);
   return Promise.all(
     saved.map(async (s) => {
       const guild = client.guilds.cache.get(s.id);
-      if (!guild) return { ...s, problem: "beri isn't in it anymore" };
-      if (!(await getMember(guild, userId))) return { ...s, name: guild.name, problem: "you aren't in it anymore" };
-      return { ...s, name: guild.name, guild };
+      if (guild && (await getMember(guild, userId))) {
+        const emojis = serverEmojis(guild);
+        const changed =
+          guild.name !== s.name ||
+          emojis.length !== (s.emojis?.length ?? 0) ||
+          emojis.some((e, i) => e.id !== s.emojis[i]?.id || e.name !== s.emojis[i]?.name);
+        if (changed) await saveUserServer(userId, { id: guild.id, name: guild.name, emojis });
+        return { id: s.id, name: guild.name, live: true, emojis };
+      }
+      return { id: s.id, name: s.name, live: false, emojis: (s.emojis ?? []).map(asPickable) };
     }),
   );
 }

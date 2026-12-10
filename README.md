@@ -25,17 +25,24 @@ New emojis show up without redeploying. Run `npm run deploy` again only when the
 
 Each person keeps their own list of servers. Nobody else sees the servers you add.
 
-- `/addserver` run inside a server adds that server. You can also pass `server:` with a server
-  name, its ID, or an invite link. You must be a member, and **beri must be in the server**.
-  If it isn't, beri says so and gives an "Invite beri" button for that server.
-- `/emoji server:<one of yours>` picks from that server's emojis.
-- `/removeserver server:<one of yours>` takes it off your list (the server itself is untouched).
-
-Emojis added, renamed or deleted in a server show up in `/emoji` right away: beri listens for
-emoji changes (the non-privileged Guild Expressions intent).
-In a channel where @everyone can't **Use External Emojis**, a server emoji shows up as `:name:` text.
+- `/addserver` saves **all** of a server's emojis. Run it inside the server, or pass `server:` with a
+  name, ID, or invite link.
+  - beri is in the server: it reads the list (you must be a member) and keeps it live.
+  - Public (Discovery) server: read from Discord's server preview, no invite needed.
+  - Otherwise beri asks to be invited **once**. After saving, it can be removed, and the emojis
+    keep working from the saved copy (sent as images).
+- `/emoji server:<one of yours>` picks from that server. While beri is in it, the list is live
+  (emoji changes appear right away) and emojis are sent as real emojis. If beri isn't in it,
+  the saved copy is used and emojis are sent as images.
+- `/removeserver server:<one of yours>` takes it off your list.
 
 ## /emoji sources
+
+Clicking an emoji posts it as a new message in the channel (not a reply), when beri is in the server and
+allowed to send messages there; otherwise Discord shows it as a reply to your command.
+
+The picker shows up to 30 emojis per page (28 + ◀ ▶ when there are more), each button with the emoji's picture and name.
+
 
 - `/emoji` (no `server`): **your emojis**, meaning your saved emojis plus any personal beri emojis. Only you see them.
 - `/emoji server:beri`: beri's default emojis (the stickers), the same for everyone.
@@ -47,7 +54,6 @@ In a channel where @everyone can't **Use External Emojis**, a server emoji shows
   beri isn't in. Right-click an emoji → **Copy Link** gives a link you can paste.
 - Saved emojis are sent as a small image link (`cdn.discordapp.com/emojis/<id>.png?size=48`), which Discord
   shows as a picture in its own message, not inline. If the original emoji is deleted, the image stops working.
-- In the picker their buttons show the name, because Discord only lets a bot put emojis it can access on buttons.
 - `/unsaveemoji emoji:<name>` removes one. Up to 100 saved per person.
 
 ## beri's own emojis

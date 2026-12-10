@@ -6,7 +6,7 @@
 //
 // data/emojis.json:
 //   { "users":   { "<userId>": [{ "id": "<beri emoji id>", "source": "<original emoji id>" }] },
-//     "servers": { "<userId>": [{ "id": "<server id>", "name": "<server name when added>" }] },
+//     "servers": { "<userId>": [{ "id": "<server id>", "name": "<name>", "emojis": [{ "id", "name", "animated" }] }] },
 //     "saved":   { "<userId>": [{ "id": "<emoji id>", "name": "<name>", "animated": false }] } }
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -71,19 +71,29 @@ export async function removePersonal(userId, emojiId) {
   await save();
 }
 
-/** The servers this person added with /addserver: [{ id, name }]. Nobody else sees them. */
+/**
+ * The servers this person added with /addserver. Nobody else sees them.
+ * [{ id, name, emojis: [{ id, name, animated }] }]: `emojis` is the saved copy
+ * of the server's emoji list, used when beri isn't in the server.
+ */
 export async function userServers(userId) {
   return [...((await load()).servers[userId] ?? [])];
 }
 
-/** Adds a server to this person's list. Returns false if it was already there. */
-export async function addUserServer(userId, server) {
+/** Adds a server (or refreshes its saved emojis). Returns "added" or "updated". */
+export async function saveUserServer(userId, server) {
   const d = await load();
   const list = (d.servers[userId] ??= []);
-  if (list.some((s) => s.id === server.id)) return false;
-  list.push({ id: server.id, name: server.name });
+  const entry = {
+    id: server.id,
+    name: server.name,
+    emojis: server.emojis.map((e) => ({ id: e.id, name: e.name, animated: e.animated ?? false })),
+  };
+  const i = list.findIndex((s) => s.id === server.id);
+  if (i >= 0) list[i] = entry;
+  else list.push(entry);
   await save();
-  return true;
+  return i >= 0 ? 'updated' : 'added';
 }
 
 /** Removes a server from this person's list. Returns the removed entry, or null. */
