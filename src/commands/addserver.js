@@ -22,14 +22,26 @@ export const data = new SlashCommandBuilder()
 
 const INVITE = /(?:discord\.gg|discord(?:app)?\.com\/invite)\/([\w-]+)/i;
 
-// Suggest servers beri and this person share that they haven't added yet.
+// Suggests the server you're in right now (even if beri isn't in it), then every
+// other server beri can see you in. Discord never tells a bot the full list of
+// servers someone is in, so other servers need an ID or invite link.
 export async function autocomplete(interaction) {
   const [shared, mine] = await Promise.all([
     sharedServers(interaction.client, interaction.user.id),
     userServers(interaction.user.id),
   ]);
   const added = new Set(mine.map((s) => s.id));
-  const choices = shared.filter((g) => !added.has(g.id)).map((g) => ({ name: g.name, value: g.id }));
+  const choices = [];
+
+  if (interaction.guildId) {
+    const known = interaction.client.guilds.cache.get(interaction.guildId)?.name ?? mine.find((s) => s.id === interaction.guildId)?.name;
+    const status = added.has(interaction.guildId) ? 'update' : 'add';
+    choices.push({ name: `This server${known ? `: ${known}` : ''} (${status})`, value: interaction.guildId });
+  }
+  for (const g of shared) {
+    if (g.id === interaction.guildId) continue;
+    choices.push({ name: added.has(g.id) ? `${g.name} (update)` : g.name, value: g.id });
+  }
   await interaction.respond(matching(choices, interaction.options.getFocused()));
 }
 

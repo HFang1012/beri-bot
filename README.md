@@ -41,7 +41,7 @@ Each person keeps their own list of servers. Nobody else sees the servers you ad
 Clicking an emoji posts it as a new message in the channel (not a reply), when beri is in the server and
 allowed to send messages there; otherwise Discord shows it as a reply to your command.
 
-The picker shows up to 30 emojis per page (28 + ◀ ▶ when there are more), each button with the emoji's picture and name.
+The picker shows up to 30 emojis per page (28 + ◀ ▶ when there are more), as a compact grid of picture buttons (5 per row).
 
 
 - `/emoji` (no `server`): **your emojis**, meaning your saved emojis plus any personal beri emojis. Only you see them.

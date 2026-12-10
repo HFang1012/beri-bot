@@ -82,16 +82,15 @@ function buildPicker(source, { title, note, emojis }, page, linkIcons = !linkIco
   page = Math.min(Math.max(page, 0), pages - 1);
   const shown = emojis.slice(page * perPage, (page + 1) * perPage);
 
-  // Each button shows the emoji's picture and its name.
+  // Picture-only buttons are small and equal-sized, so 5 per row form a tight grid.
   const buttons = shown.map((e) => {
     const button = new ButtonBuilder()
       .setCustomId(`${BUTTON_PREFIX}send:${source}:${e.id}`)
-      .setStyle(ButtonStyle.Secondary)
-      .setLabel(e.name.length > 20 ? `${e.name.slice(0, 19)}…` : e.name);
-    // Saved links may be from servers beri isn't in; if Discord refuses those
-    // pictures on buttons, they fall back to the name only.
-    if (!e.link || linkIcons) button.setEmoji({ id: e.id, name: e.name, animated: e.animated ?? false });
-    return button;
+      .setStyle(ButtonStyle.Secondary);
+    // If Discord ever refuses a picture (an emoji beri can't access), show its name instead.
+    return !e.link || linkIcons
+      ? button.setEmoji({ id: e.id, name: e.name, animated: e.animated ?? false })
+      : button.setLabel(e.name.length > 20 ? `${e.name.slice(0, 19)}…` : e.name);
   });
 
   if (pages > 1) {
