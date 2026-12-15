@@ -14,6 +14,9 @@ import { fileURLToPath } from 'node:url';
 
 const FILE = process.env.BERI_DATA_FILE ?? join(dirname(fileURLToPath(import.meta.url)), '../../data/emojis.json');
 
+// Emoji images are kept next to the data file (see images.js).
+export const DATA_DIR = dirname(FILE);
+
 let data = null;
 // Writes are chained so two quick adds never overwrite each other.
 let writing = Promise.resolve();
@@ -126,12 +129,22 @@ export async function removeUserServer(userId, serverId) {
   return found;
 }
 
-/** Emojis this person saved as image links (/saveemoji): [{ id, name, animated }]. */
+/** Emojis this person saved or pinned: [{ id, name, animated }]. */
 export async function savedEmojis(userId) {
   return [...((await load()).saved[userId] ?? [])];
 }
 
-/** Saves an emoji link for this person. Returns false if it was already saved. */
+/** Every emoji anyone has saved, pinned or added with a server, without repeats. */
+export async function everySavedEmoji() {
+  const d = await load();
+  const all = [
+    ...Object.values(d.saved).flat(),
+    ...Object.values(d.servers).flat().flatMap((s) => s.emojis ?? []),
+  ];
+  return [...new Map(all.map((e) => [e.id, e])).values()];
+}
+
+/** Saves an emoji for this person. Returns false if it was already saved. */
 export async function addSaved(userId, emoji) {
   const d = await load();
   const list = (d.saved[userId] ??= []);

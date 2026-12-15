@@ -5,5 +5,6 @@ import * as removeserver from './removeserver.js';
 import * as saveemoji from './saveemoji.js';
 import * as unsaveemoji from './unsaveemoji.js';
 import * as pin from './pin.js';
+import * as copy from './copy.js';
 
-export const commands = [emoji, addserver, removeserver, saveemoji, unsaveemoji, pin];
+export const commands = [emoji, addserver, removeserver, saveemoji, unsaveemoji, pin, copy];

@@ -7,6 +7,7 @@ import {
 } from 'discord.js';
 import { matching, myServers } from '../lib/servers.js';
 import { BERI_SOURCE, LEGACY_SOURCE, MINE_SOURCE, buildGrid, loadSource, sendPicker } from '../lib/picker.js';
+import { emojiUrl } from '../lib/links.js';
 import { paddedEmoji } from '../lib/padded.js';
 
 // Every button's customId starts with this, so index.js knows to send them here.
@@ -24,7 +25,7 @@ export const data = new SlashCommandBuilder()
       .setAutocomplete(true),
   );
 
-function buildPicker(source, { title, note, emojis }, page, linkIcons) {
+function buildPicker(source, { title, emojis }, page, linkIcons) {
   const grid = buildGrid(
     emojis,
     page,
@@ -34,12 +35,7 @@ function buildPicker(source, { title, note, emojis }, page, linkIcons) {
     },
     linkIcons,
   );
-  const header = [
-    `Pick one of ${title} to send${grid.pages > 1 ? ` (page ${grid.page + 1} of ${grid.pages}, ${emojis.length} emojis)` : ''}:`,
-    note && `-# ${note}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const header = `Pick one of ${title} to send${grid.pages > 1 ? ` (page ${grid.page + 1} of ${grid.pages}, ${emojis.length} emojis)` : ''}:`;
   // Components V2 messages allow 40 components (vs 25 buttons), so more emojis fit.
   return { components: [new TextDisplayBuilder().setContent(header), ...grid.rows], flags: MessageFlags.IsComponentsV2 };
 }
@@ -84,8 +80,8 @@ export async function execute(interaction) {
   await showPicker(interaction, 'reply', source, loaded, 0, MessageFlags.Ephemeral);
 }
 
-/** Can beri post a normal message (with an image if needed) in this channel? */
-function canPostDirectly(interaction, withFile) {
+/** Can beri post a normal message with an image in this channel? */
+function canPostDirectly(interaction) {
   // beri's own DMs with the person.
   if (interaction.context === InteractionContextType.BotDM) return true;
   // A server beri is in: check its permissions in this channel.
@@ -93,22 +89,21 @@ function canPostDirectly(interaction, withFile) {
   const needed = [
     PermissionFlagsBits.ViewChannel,
     interaction.channel?.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.AttachFiles,
   ];
-  if (withFile) needed.push(PermissionFlagsBits.AttachFiles);
   return interaction.appPermissions?.has(needed) ?? false;
 }
 
 /**
- * What to send for an emoji: real emojis as text; image emojis (beri can't use
- * them) as a padded image file, so Discord's rounded corners don't cut them off.
+ * What to send for an emoji: always its image, as a padded file so Discord's
+ * rounded corners don't cut it off.
  */
 async function emojiMessage(emoji) {
-  if (!emoji.link) return { content: emoji.toString(), allowedMentions: { parse: [] } };
   try {
     return { files: [await paddedEmoji(emoji)], allowedMentions: { parse: [] } };
   } catch (err) {
     console.warn(`Couldn't pad :${emoji.name}: (${err.message}); sending its link instead.`);
-    return { content: emoji.toString(), allowedMentions: { parse: [] } };
+    return { content: emojiUrl(emoji), allowedMentions: { parse: [] } };
   }
 }
 
@@ -118,7 +113,7 @@ async function emojiMessage(emoji) {
  * falls back to an interaction message, which Discord shows as a reply.
  */
 async function postEmoji(interaction, emoji) {
-  if (canPostDirectly(interaction, emoji.link)) {
+  if (canPostDirectly(interaction)) {
     // Acknowledge the click without touching the picker, then post.
     await interaction.deferUpdate();
     const message = await emojiMessage(emoji);
@@ -128,10 +123,6 @@ async function postEmoji(interaction, emoji) {
       console.warn(`Couldn't post in #${interaction.channel?.name ?? 'channel'} (${err.code ?? err.message}); sending as a reply.`);
       await interaction.followUp(message);
     }
-    return;
-  }
-  if (!emoji.link) {
-    await interaction.reply(await emojiMessage(emoji));
     return;
   }
   // Preparing the image can take a moment; Discord needs an answer within 3 seconds.

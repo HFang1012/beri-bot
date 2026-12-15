@@ -50,7 +50,7 @@ export async function sharedServers(client, userId) {
  * This person's own servers (from /addserver). Each is either:
  *   live:  beri is in it and they're a member -> the server's current emojis
  *          (and the saved copy is refreshed, so it stays current if beri leaves later)
- *   saved: otherwise -> the copy saved when it was added, sent as image links
+ *   saved: otherwise -> the copy saved when it was added
  */
 export async function myServers(client, userId) {
   const saved = await userServers(userId);

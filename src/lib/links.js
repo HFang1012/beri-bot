@@ -9,7 +9,7 @@ const EMOJI_TAG = /<(a?):(\w{2,32}):(\d{17,21})>/g;
 // https://cdn.discordapp.com/emojis/<id>.<ext>?size=..&name=..&animated=true (from "Copy Link")
 const EMOJI_LINK = /https?:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\/emojis\/(\d{17,21})\.(png|gif|webp|jpe?g)(\?[^\s>]*)?/gi;
 
-/** The image link beri sends. size=48 keeps it close to emoji size. */
+/** Link to an emoji's image. size=48 keeps it close to emoji size. */
 export function emojiUrl({ id, animated }) {
   return `${CDN}/${id}.${animated ? 'gif' : 'png'}?size=48&quality=lossless`;
 }
@@ -42,7 +42,10 @@ export async function verify(emoji) {
   return null;
 }
 
-/** A saved entry in the same shape the picker uses for real emojis. */
+/**
+ * A saved entry in the same shape the picker uses for real emojis. `link` means
+ * beri may not be able to show it on a button.
+ */
 export function asPickable(saved) {
-  return { ...saved, link: true, toString: () => emojiUrl(saved) };
+  return { ...saved, link: true };
 }

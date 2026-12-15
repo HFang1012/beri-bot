@@ -9,6 +9,7 @@
 //     or invites beri once to copy them all.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { addToUserServer, saveUserServer, userServers } from '../lib/store.js';
+import { saveImages } from '../lib/images.js';
 import { parseEmojis } from '../lib/links.js';
 import { getMember, inviteUrl, matching, serverEmojis, sharedServers } from '../lib/servers.js';
 
@@ -117,6 +118,7 @@ export async function execute(interaction) {
       const saved = (await userServers(interaction.user.id)).find((s) => s.id === target.id);
       const name = interaction.options.getString('name') ?? saved?.name ?? target.name ?? `Server …${target.id.slice(-4)}`;
       const { result, added, total } = await addToUserServer(interaction.user.id, { id: target.id, name, emojis: picked });
+      saveImages(added); // in the background: there can be hundreds
       const skipped = picked.length - added.length;
       await reply(
         `${result === 'added' ? 'Saved' : 'Updated'} **${name}**: copied ${added.length} emoji${added.length === 1 ? '' : 's'}` +
@@ -149,6 +151,7 @@ export async function execute(interaction) {
   }
 
   const result = await saveUserServer(interaction.user.id, { id: target.id, ...found });
+  saveImages(found.emojis); // in the background: there can be hundreds
   const n = found.emojis.length;
   await reply(
     `${result === 'added' ? 'Saved' : 'Updated'} **${found.name}**: all ${n} emoji${n === 1 ? '' : 's'}. ` +

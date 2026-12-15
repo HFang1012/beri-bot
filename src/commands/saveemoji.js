@@ -1,8 +1,12 @@
-// /saveemoji emoji:<emoji(s) or image link> [name]: saves emojis as image links
+// /saveemoji emoji:<emoji(s) or image link> [name]: saves emojis as images
 // to your own "saved" list in /emoji. Works for emojis from any server.
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { paddedEmoji } from '../lib/padded.js';
 import { addSaved, savedEmojis } from '../lib/store.js';
 import { MAX_SAVED, parseEmojis, verify } from '../lib/links.js';
+
+// Discord allows at most 10 files per message.
+const FILES_PER_MESSAGE = 10;
 
 export const data = new SlashCommandBuilder()
   .setName('saveemoji')
@@ -29,27 +33,45 @@ export async function execute(interaction) {
   // Checking each image takes a moment, so answer within Discord's 3 seconds first.
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   let count = (await savedEmojis(interaction.user.id)).length;
-  const lines = [];
+  const saved = [];
+  const already = [];
+  let full = 0;
+  let missing = 0;
 
   for (let emoji of found) {
     if (name && found.length === 1) emoji = { ...emoji, name };
     if (count >= MAX_SAVED) {
-      lines.push(`Skipped \`:${emoji.name}:\`: you've reached ${MAX_SAVED} saved emojis (remove some with /unsaveemoji).`);
+      full++;
       continue;
     }
     const real = await verify(emoji);
     if (!real) {
-      lines.push(`Skipped \`:${emoji.name}:\`: Discord has no image for it (it may have been deleted).`);
+      missing++;
       continue;
     }
     if (await addSaved(interaction.user.id, real)) {
       count++;
-      lines.push(`Saved \`:${real.name}:\``);
+      saved.push(real);
     } else {
-      lines.push(`\`:${real.name}:\` was already saved.`);
+      already.push(real);
     }
   }
 
-  lines.push('', 'Send them with `/emoji` (your emojis are the default). Only you see them.');
-  await interaction.editReply(lines.join('\n'));
+  const n = (k) => `${k} emoji${k === 1 ? '' : 's'}`;
+  const lines = [
+    saved.length && `Saved ${n(saved.length)}. Send with \`/emoji\` (your emojis are the default). Only you see them.`,
+    already.length && `Already saved: ${n(already.length)}.`,
+    missing && `Skipped ${n(missing)}: Discord has no image (it may have been deleted).`,
+    full && `Skipped ${n(full)}: you've reached ${MAX_SAVED} saved emojis (remove some with /unsaveemoji).`,
+  ].filter(Boolean);
+
+  // Show the emojis themselves. Making an image also saves it to disk (see images.js).
+  const made = await Promise.allSettled([...saved, ...already].map(paddedEmoji));
+  for (const r of made) if (r.status === 'rejected') console.warn(`Couldn't make a saved emoji's image: ${r.reason.message}`);
+  const files = made.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+
+  await interaction.editReply({ content: lines.join('\n'), files: files.slice(0, FILES_PER_MESSAGE) });
+  for (let i = FILES_PER_MESSAGE; i < files.length; i += FILES_PER_MESSAGE) {
+    await interaction.followUp({ files: files.slice(i, i + FILES_PER_MESSAGE), flags: MessageFlags.Ephemeral });
+  }
 }

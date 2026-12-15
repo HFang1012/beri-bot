@@ -6,7 +6,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "node src/index.js",
+    "start": "caffeinate -is node src/index.js",
     "deploy": "node src/deploy-commands.js",
     "upload-emojis": "node scripts/upload-emojis.js"
   },

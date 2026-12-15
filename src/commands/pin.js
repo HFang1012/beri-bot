@@ -12,6 +12,7 @@ import {
 import { BERI_SOURCE, PINS_SOURCE, buildGrid, loadSource, sendPicker } from '../lib/picker.js';
 import { myServers } from '../lib/servers.js';
 import { MAX_SAVED } from '../lib/links.js';
+import { saveImages } from '../lib/images.js';
 import { addSaved, removeSaved, savedEmojis } from '../lib/store.js';
 
 // customIds: pin:source (dropdown), pin:toggle:<source>:<emojiId>:<page>, pin:page:<source>:<page>
@@ -81,7 +82,7 @@ const showPin = (interaction, method, source, page, extraFlags = 0) =>
     interaction,
     method,
     async (linkIcons) => (await buildPinPicker(interaction, source, page, linkIcons)).picker,
-    true, // may contain link emojis: allow the names-only fallback
+    true, // may contain link emojis: allow the image gallery fallback
     extraFlags,
   );
 
@@ -121,7 +122,9 @@ export async function handleComponent(interaction) {
       });
       return;
     }
-    await addSaved(userId, { id: emoji.id, name: emoji.name, animated: emoji.animated ?? false });
+    const entry = { id: emoji.id, name: emoji.name, animated: emoji.animated ?? false };
+    await addSaved(userId, entry);
+    saveImages([entry]); // in the background: Discord needs an answer within 3 seconds
   }
   // Redraw the same page so the button turns green / grey.
   await showPin(interaction, 'update', source, Number(page));

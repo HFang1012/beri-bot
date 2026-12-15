@@ -1,5 +1,6 @@
-// /unsaveemoji emoji:<one of your saved>: removes a saved emoji link.
+// /unsaveemoji emoji:<one of your saved>: removes a saved emoji.
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { paddedEmoji } from '../lib/padded.js';
 import { removeSaved, savedEmojis } from '../lib/store.js';
 import { matching } from '../lib/servers.js';
 
@@ -23,6 +24,9 @@ export async function execute(interaction) {
     await interaction.reply({ content: "That isn't one of your saved emojis.", flags: MessageFlags.Ephemeral });
     return;
   }
+  // Making the image can take a moment; Discord needs an answer within 3 seconds.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await removeSaved(interaction.user.id, emoji.id);
-  await interaction.reply({ content: `Removed \`:${emoji.name}:\` from your saved emojis.`, flags: MessageFlags.Ephemeral });
+  const image = await paddedEmoji(emoji).catch(() => null);
+  await interaction.editReply({ content: 'Removed from your saved emojis:', files: image ? [image] : [] });
 }

@@ -1,8 +1,8 @@
 // Shared pieces of the emoji grids used by /emoji (send) and /pin (pin/unpin).
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MediaGalleryBuilder } from 'discord.js';
 import { emojisFor } from './beriEmojis.js';
 import { BERI_SOURCE, myServers } from './servers.js';
-import { asPickable } from './links.js';
+import { asPickable, emojiUrl } from './links.js';
 import { savedEmojis } from './store.js';
 
 export { BERI_SOURCE };
@@ -14,15 +14,15 @@ export const PINS_SOURCE = 'pins';
 export const LEGACY_SOURCE = 'legacy';
 
 /**
- * A pinned/saved emoji as something sendable: the real emoji when beri can use it
- * (one of its own, or from a server it's in), otherwise its image link.
+ * A pinned/saved emoji for the picker: the real emoji when beri can use it
+ * (one of its own, or from a server it's in), otherwise the saved entry.
  */
 function resolvePinned(client, saved) {
   return client.application.emojis.cache.get(saved.id) ?? client.emojis?.cache.get(saved.id) ?? asPickable(saved);
 }
 
 /**
- * The emojis this person may use from a source: { title, note?, emojis } or { error }.
+ * The emojis this person may use from a source: { title, emojis } or { error }.
  *   mine:  personal beri emojis + pinned ones   beri: the shared default emojis
  *   pins:  pinned ones only                     <server id>: one of their /addserver servers
  */
@@ -46,7 +46,6 @@ export async function loadSource(interaction, source, refresh = false) {
   if (!server) return { error: "That isn't one of your servers. Add it with /addserver." };
   return {
     title: `emojis from **${server.name}**`,
-    note: server.live ? null : "beri isn't in this server, so these send as images.",
     emojis: server.emojis,
   };
 }
@@ -58,45 +57,64 @@ const ROWS = 6;
 const ONE_PAGE = ROWS * PER_ROW; // 30 emojis
 const PER_PAGE_PAGED = ONE_PAGE - 2; // 28 + ◀ ▶
 
+// When Discord refuses pictures on buttons: galleries of 10 images (Discord's max per
+// gallery), each followed by 2 rows of numbered buttons. 2 of those + ◀ ▶ + title + dropdown = 32.
+const GALLERY_SIZE = 10;
+const PER_PAGE_GALLERY = GALLERY_SIZE * 2;
+
 // Set once Discord refuses a picture on a button (an emoji beri can't access).
 let linkIconsRejected = false;
 
+const inRows = (buttons) => {
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += PER_ROW) {
+    rows.push(new ActionRowBuilder().addComponents(buttons.slice(i, i + PER_ROW)));
+  }
+  return rows;
+};
+
 /**
  * Picture-only emoji buttons in a 5-wide grid, plus ◀ ▶ when there are more pages.
+ * If beri can't put these pictures on buttons, shows images with numbered buttons instead.
  *   idFor(emoji)     -> the button's customId
  *   pageId(page)     -> customId for a page arrow
  *   styleFor(emoji)  -> optional ButtonStyle (default grey)
  * Returns { rows, page, pages }.
  */
 export function buildGrid(emojis, page, { idFor, pageId, styleFor = () => ButtonStyle.Secondary }, linkIcons = !linkIconsRejected) {
-  const perPage = emojis.length <= ONE_PAGE ? ONE_PAGE : PER_PAGE_PAGED;
+  const useGallery = !linkIcons && emojis.some((e) => e.link);
+  const pagedSize = useGallery ? PER_PAGE_GALLERY : PER_PAGE_PAGED;
+  const perPage = !useGallery && emojis.length <= ONE_PAGE ? ONE_PAGE : pagedSize;
   const pages = Math.max(1, Math.ceil(emojis.length / perPage));
   page = Math.min(Math.max(page, 0), pages - 1);
 
-  const buttons = emojis.slice(page * perPage, (page + 1) * perPage).map((e) => {
+  const shown = emojis.slice(page * perPage, (page + 1) * perPage);
+  const buttons = shown.map((e, i) => {
     const button = new ButtonBuilder().setCustomId(idFor(e)).setStyle(styleFor(e));
-    return !e.link || linkIcons
-      ? button.setEmoji({ id: e.id, name: e.name, animated: e.animated ?? false })
-      : button.setLabel(e.name.length > 20 ? `${e.name.slice(0, 19)}…` : e.name);
+    return useGallery
+      ? button.setLabel(String(i + 1))
+      : button.setEmoji({ id: e.id, name: e.name, animated: e.animated ?? false });
   });
-
-  if (pages > 1) {
-    buttons.push(
-      new ButtonBuilder().setCustomId(pageId(page - 1)).setLabel('◀').setStyle(ButtonStyle.Primary).setDisabled(page === 0),
-      new ButtonBuilder().setCustomId(pageId(page + 1)).setLabel('▶').setStyle(ButtonStyle.Primary).setDisabled(page === pages - 1),
-    );
-  }
+  const arrows =
+    pages > 1
+      ? [
+          new ButtonBuilder().setCustomId(pageId(page - 1)).setLabel('◀').setStyle(ButtonStyle.Primary).setDisabled(page === 0),
+          new ButtonBuilder().setCustomId(pageId(page + 1)).setLabel('▶').setStyle(ButtonStyle.Primary).setDisabled(page === pages - 1),
+        ]
+      : [];
+  if (!useGallery) return { rows: inRows([...buttons, ...arrows]), page, pages };
 
   const rows = [];
-  for (let i = 0; i < buttons.length; i += PER_ROW) {
-    rows.push(new ActionRowBuilder().addComponents(buttons.slice(i, i + PER_ROW)));
+  for (let i = 0; i < shown.length; i += GALLERY_SIZE) {
+    const images = shown.slice(i, i + GALLERY_SIZE).map((e, j) => ({ media: { url: emojiUrl(e) }, description: `${i + j + 1}` }));
+    rows.push(new MediaGalleryBuilder().addItems(images), ...inRows(buttons.slice(i, i + GALLERY_SIZE)));
   }
-  return { rows, page, pages };
+  return { rows: [...rows, ...inRows(arrows)], page, pages };
 }
 
 /**
  * Sends a picker built by (async) build(linkIcons). If Discord refuses link pictures on
- * buttons, rebuilds with names instead and remembers that for next time.
+ * buttons, rebuilds with an image gallery instead and remembers that for next time.
  */
 export async function sendPicker(interaction, method, build, hasLinks, extraFlags = 0) {
   const send = (picker) => interaction[method]({ ...picker, flags: picker.flags | extraFlags });
@@ -105,7 +123,7 @@ export async function sendPicker(interaction, method, build, hasLinks, extraFlag
   } catch (err) {
     const emojiRejected = err.code === 50035 && /emoji/i.test(JSON.stringify(err.rawError ?? err.message));
     if (!emojiRejected || !hasLinks) throw err;
-    console.warn('Discord refused saved-emoji pictures on buttons; showing names only.');
+    console.warn('Discord refused saved-emoji pictures on buttons; showing an image gallery instead.');
     linkIconsRejected = true;
     await send(await build(false));
   }
